@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><script type="module">
+import * as THREE from 'three'
+import { NOISE } from '/src/scene/planet.js'
+const canvas = document.createElement('canvas')
+const r = new THREE.WebGLRenderer({ canvas, preserveDrawingBuffer: true })
+const bake = (w, out, q) => {
+  r.setSize(w, w / 2, false)
+  const mat = new THREE.ShaderMaterial({ depthTest: false, vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader: `varying vec2 vUv;${NOISE}
+    vec3 swirl(vec3 p,vec3 c,float r,float k){float d=distance(p,c);float a=k*exp(-d*d/(r*r));float s=sin(a),q=cos(a);return p*q+cross(c,p)*s+c*dot(c,p)*(1.-q);}
+    void main(){
+      float lon=(vUv.x-.5)*6.2831853,lat=(vUv.y-.5)*3.14159265;
+      vec3 p=vec3(cos(lat)*sin(lon),sin(lat),cos(lat)*cos(lon));
+      ${out}
+    }` })
+  const s = new THREE.Scene(); s.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat))
+  r.render(s, new THREE.Camera())
+  return canvas.toDataURL('image/webp', q)
+}
+const land = bake(2048, `
+  vec3 w=vec3(fbm(p*2.+4.,5),fbm(p*2.+9.,5),fbm(p*2.+15.,5));
+  float land=fbm(p*1.7+w*1.5+vec3(2.4,0.,1.1),9);
+  gl_FragColor=vec4(vec3((land-.3)/.6),1.);`, 0.9)
+const cloud = bake(4096, `
+  vec3 q=swirl(p,normalize(vec3(-.32,.42,.85)),.26,2.6);
+  q=swirl(q,normalize(vec3(.5,-.35,.8)),.22,-2.4);
+  q=swirl(q,normalize(vec3(-.7,-.25,.55)),.26,2.2);
+  vec3 cw=vec3(fbm(q*3.+1.,5),fbm(q*3.+7.,5),fbm(q*3.+13.,5));
+  float c=fbm(q*vec3(2.4,4.,2.4)+cw*1.7,9);
+  float fine=fbm(q*18.+cw*3.,6);
+  gl_FragColor=vec4(vec3(smoothstep(.535,.80,c+(fine-.5)*.34)),1.);`, 0.82)
+window.maps = { land, cloud }
+</script>
